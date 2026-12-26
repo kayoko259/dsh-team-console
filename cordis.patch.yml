@@ -1,0 +1,5 @@
+# dsh-team-console: host entry is lib/index.js; package.json#dsh.client loads
+# lib/client.js into the Web GUI as an entry in the conversation top views.
+- insert:
+    - id: dsh-team-console
+      name: dsh-team-console

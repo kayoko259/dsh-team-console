@@ -1,0 +1,57 @@
+{
+  "name": "dsh-team-console",
+  "version": "0.2.0",
+  "description": "DeepSeek Harness GUI plugin: a top-level team view with live seats, a protected lead agent, explicit delegation and context handoff.",
+  "author": "DSH Team Console contributors",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/orchestrator.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "LICENSE",
+    "docs/ARCHITECTURE.md",
+    "docs/console.webp"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.3.0-rc.2"
+  },
+  "scripts": {
+    "test": "node --test test/orchestrator.test.js test/ui-contract.test.js",
+    "check": "node --check lib/index.js && node --check lib/orchestrator.js && node --check lib/client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ],
+      "platform": "web"
+    }
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "multi-agent",
+    "team",
+    "gui"
+  ],
+  "license": "MIT"
+}
