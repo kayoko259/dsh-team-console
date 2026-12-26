@@ -191,3 +191,41 @@ ctx.slots.inject('conversation.view', () => ctx.slots.register({
 - [`test/ui-contract.test.js`](../test/ui-contract.test.js) 的 5 项测试检查：清单声明 conversation UI 客户端且不再依赖右侧栏；只注册顶部 `conversation.view` 并把清理交还 effect；滚动/输入框留白与宽窄布局契约；宿主补丁注释同步；界面文案体现默认单代理、按条件分派而非每次自动拆解。
 
 `npm run check` 对 [`lib/index.js`](../lib/index.js)、[`lib/orchestrator.js`](../lib/orchestrator.js)、[`lib/client.js`](../lib/client.js) 执行 `node --check`。这些检查不启动真实 DSH 桌面实例，浏览器端契约通过源码匹配验证。
+
+## 9. v0.4.4：长期团队、交接卡与独立的压缩边界
+
+本节记录当前实现；上文 0.3 生命周期中「移除队友」「返回完整交付文本」「进程内状态」等描述已由本节覆盖。
+
+### 持久名册与长期待命池
+
+- `TeamOrchestrator` 默认开启持久化，状态文件是 `%USERPROFILE%\\.dsh\\storages\\dsh-team-console\\state.json`（`DSH_HOME` 可覆盖根目录）。保存使用临时文件加原子重命名，内容按主会话隔离，包含 `desiredSeats`、在岗 `members`、长期 `reserve`、`jobs`、有界 `events`、当前 `task` 及累计计数，格式带 `version`。
+- `hydrateMember` 恢复真实子会话 `id`、显示名、交付计数、复用次数等编排元数据。不会重新招聘；已有的在岗成员继续占据席位，`reserve` 成员留在待命池。恢复时若旧任务是 `running`，标为 `cancelled/interrupted` 并说明可重新分派；失联成员的实际状态以 DSH 原生子会话恢复结果为准。旧版本遗留的压缩字段不再纳入新状态。
+- 缩小席位调用 `parkMember`，不从 DSH 删除长期成员：停止其当前工作、保留 `id` 和交付指标、把对象从 `members` 移到 `reserve`，并记录 `parkedAt` 与时间线事件。仅有尚未拿到真实子会话 ID 的入职占位成员才会被丢弃。
+- 扩大席位时 `ensureWorkforce` 先调用 `activateReserve`：从待命池取出成员，设 `reused=true`、递增 `rejoinedCount`、清除 `parkedAt` 并放回 `members`，不创建新会话。池耗尽才调用 `spawnMember` 招聘新人。政策摘要会显示长期待命池人数。
+- 主代理仍由宿主根会话的 `lead.locked=true` 保护。缩到 1 席只留下主代理，其余真实成员均可从待命池复用。
+
+### 有界交接卡与回执卡
+
+- `team_dispatch` 把用户目标、执行指令、自包含上下文分别裁剪到 `HANDOFF_GOAL_LIMIT=360`、`HANDOFF_INSTRUCTIONS_LIMIT=900`、`HANDOFF_CONTEXT_LIMIT=1200` 字符；长文本保留头尾，并在任务记录的 `handoff` 中保存精简内容与原始长度。完整原始提示仍留在 DSH 原生会话，不以全量复制的方式喂给队友。
+- 委派提示只携带当前队友需要的目标、范围、约束、验收点与交付格式，不转录主会话历史。上下文窗口继续由 DSH 实际模型决定；这里是输入有界化，不宣称节省固定 token 比例。
+- 任务完成时由交付文本生成有界 `card`（受 `RECEIPT_CARD_LIMIT=1400` 约束，包含结论、摘要、状态与截断信息），同时保留最多 16000 字符的 `job.result` 供按需查看。`team_wait` 默认返回精简回执卡并注明可查见的完整记录，减少主代理每轮重复吞入长篇交付；运行中/取消等异常仍明确说明原因。
+- 快照同时提供 `job.handoff`、`job.card`、`metrics.handoffs`、`metrics.receiptCards`、`metrics.reserveMembers`、`metrics.longTermMembers`，以及逐成员的 `reused`、`sessionShort`、`reusedCount`、`rejoinedCount` 等长期复用信息。旧任务没有卡时客户端回退到截断预览与完整原文。
+
+### 与上下文压缩插件解耦
+
+- 从 `0.4.4` 起，Team Console **不内置上下文压缩**：不声明或读取 `compaction`、`tokenMeter`、`agentPresets`、`commands` 服务，不调用压缩后端或 `/compact`，不暴露压缩控制路由，不写入压缩状态或事件。用户的自动压缩插件独立运行，不与其竞争触发。
+- 同理，`contextTokens`、`compacting`、`nativeCompactions`、`lastCompactionTokens` 等旧字段不再进入新快照；旧状态文件的反序列化会忽略它们。若旧事件流中留有 `kind === 'compact'`，快照投影会过滤该遗留记录以保持迁移后的时间线干净。
+- 本插件仅保留与长期团队连续性有关的编排信息：成员身份、复用、最近交接、在途任务、有界交接卡与回执卡。上下文窗口管理、摘要的生成与保存均不属于本插件职责。
+
+### 长期团队工作台
+
+- `lib/client.js` 仍仅注册顶部 `conversation.view`（id `dsh-team-console.team`，order 40），不复用旧右侧栏。轮询、45 秒席位提交超时、重试、会话隔离与卸载清理保持；对 `reserve`、`metrics`、`card`、`reused` 等字段做容错归一化。
+- 宽布局约 `>=800px`：左侧为受保护主代理、席位滑杆/数字、在岗成员与长期待命池，右侧为当前任务、分组委派/回执与上下文交接时间线；窄布局任务优先并保留 composer 安全留白。标题下的 eyebrow 为「理解需求 · 按需分派 · 汇总验收」。
+- 队友交付卡优先显示精简摘要，原文在折叠区内可展开；历史默认收起，点击「查看完整回执」才显示完整内容。待命池成员显示为「长期复用／待命」，不会因为没有在岗席位而从界面消失。
+- 成员卡只展示身份、状态、最近交接、会话短 ID、交付计数；没有任何压缩按钮、压缩进度、压缩计数或压缩错误提示。未引入第三方运行时依赖。
+
+### 验证与已知限制
+
+- 当前共 19 项回归测试：`test/orchestrator.test.js` 的 10 项覆盖席位保护与伸缩、按需启用政策、委派、回执卡交付与收尾；`test/continuity.test.js` 的 3 项覆盖持久名册重载、长期待命池复用、有界交接卡与回执卡；`test/ui-contract.test.js` 的 6 项覆盖顶部视图、自适应布局、政策文案，以及“不提供压缩入口或触发逻辑”的解耦契约。
+- 守卫测试同时扫描服务端与客户端：不得残留压缩路由、压缩服务访问、压缩工具函数、压缩按钮/样式或压缩状态字段；避免后续维护意外重新耦合。
+- 持久化只覆盖 Team Console 的编排元数据。原生子会话被删除、损坏或宿主版本变更导致无法冷恢复时，名册仍保留但该成员不能执行，需要用户移除后重建。升级后首次运行的团队可持续恢复；旧版插件仅存于内存的临时成员需一次性种子导入。

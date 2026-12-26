@@ -54,3 +54,24 @@ test('界面文案体现默认单代理、按条件分派，而非每次自动�
   assert.ok(!client.includes('主智能体会自动拆解、分派'))
   assert.ok(!client.includes('拆解指令 · 分派任务 · 汇总回传'))
 })
+
+test('插件不再提供上下文压缩入口或触发逻辑，交给用户自己的自动压缩插件', () => {
+  const orchestrator = read('../lib/orchestrator.js')
+  for (const removed of [
+    '压缩上下文', '原生压缩', '压缩中', 'tokenMeter', 'useCompaction',
+    'compactMember', 'compactIfNeeded', 'compactNow', 'agentPresets',
+    '/compact', 'team_native_compaction', 'lastCompactionTokens',
+    'nativeCompactions', 'contextTokens', 'dtc-compact-btn', 'dtc-feedback-retry',
+  ]) {
+    assert.ok(!client.includes(removed), `客户端仍包含已移除的压缩能力：${removed}`)
+  }
+  for (const removed of [
+    'compactMember', 'compactIfNeeded', 'compactNow', 'tokenMeter',
+    'agentPresets', "action === 'compact'", '/compact', 'routeCompact',
+    'team_native_compaction', 'lastCompactionTokens', 'nativeCompactions',
+  ]) {
+    assert.ok(!orchestrator.includes(removed), `服务端仍包含已移除的压缩能力：${removed}`)
+  }
+  assert.ok(client.includes('协作连续性'))
+  assert.ok(orchestrator.includes('/api/dsh-team-console/seats'))
+})
