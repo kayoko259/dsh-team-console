@@ -1,6 +1,6 @@
 {
   "name": "dsh-team-console",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "DeepSeek Harness GUI plugin: a clean long-term team workbench with reusable members, bounded handoff cards and AGENTS.md-gated delegation.",
   "author": "DSH Team Console contributors",
   "type": "module",
@@ -29,7 +29,7 @@
     "dsh": ">=0.3.0-rc.2"
   },
   "scripts": {
-    "test": "node --test test/orchestrator.test.js test/continuity.test.js test/ui-contract.test.js",
+    "test": "node --test test/orchestrator.test.js test/continuity.test.js test/ui-contract.test.js test/client-request.test.js",
     "check": "node --check lib/index.js && node --check lib/orchestrator.js && node --check lib/client.js"
   },
   "dsh": {

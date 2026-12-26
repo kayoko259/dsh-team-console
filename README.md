@@ -48,7 +48,7 @@ npm test
 npm pack
 ```
 
-在克隆或下载后的仓库目录执行以上命令。`npm pack` 会生成 `dsh-team-console-0.4.4.tgz`；如果维护者已在 GitHub Releases 发布对应版本，也可以直接下载该安装包。
+在克隆或下载后的仓库目录执行以上命令。`npm pack` 会生成 `dsh-team-console-0.4.5.tgz`；如果维护者已在 GitHub Releases 发布对应版本，也可以直接下载该安装包。
 
 ### 安装到 DSH 桌面版配置
 
@@ -56,7 +56,7 @@ npm pack
 
 1. 将生成的 `.tgz` 放到一个**固定路径**，后续重新安装依赖时该文件必须仍然存在。
 2. 打开 DSH 的桌面 profile 目录（Windows 默认为 `%USERPROFILE%\.dsh\profiles\desktop`），编辑其中的 `package.json`：
-   - 在 `dependencies` 中添加 `"dsh-team-console": "file:/绝对路径/dsh-team-console-0.4.4.tgz"`；
+   - 在 `dependencies` 中添加 `"dsh-team-console": "file:/绝对路径/dsh-team-console-0.4.5.tgz"`；
    - 在 `dsh.profile.bundles` 数组中添加 `"dsh-team-console"`。
 3. 在 profile 目录使用 pnpm 安装依赖，然后重载 DSH（或重启应用）：
 
@@ -179,7 +179,7 @@ npm test
 ```
 
 - `npm run check`：对三个入口/运行文件执行 `node --check`。
-- `npm test`：当前 19 项回归测试，使用 Node 内置 `node:test` 与 fake Cordis 服务驱动**真实导出的** `TeamOrchestrator`。除既有席位、按需启用、政策与顶部视图契约外，还覆盖持久名册重载、待命池恢复同会话、加席不另建队友、有界交接卡/回执卡、旧压缩事件忽略以及“不提供压缩入口或触发逻辑”的契约。浏览器端另有 `node --check` 与源码契约断言。测试不调用真实模型、不操作桌面。
+- `npm test`：当前 23 项回归测试，使用 Node 内置 `node:test`。除既有席位、按需启用、政策与顶部视图契约外，还覆盖持久名册重载、待命池恢复同会话、加席不另建队友、有界交接卡/回执卡、旧压缩事件忽略以及“不提供压缩入口或触发逻辑”的契约。`test/client-request.test.js` 使用轻量 React 桩加载真实客户端工厂，运行实际的请求函数，覆盖席位 POST 请求体、状态 GET 编码、服务端错误详情与超时提示；不依赖浏览器或真实模型。
 - 本地实测环境：Windows 桌面版 DSH `0.3.0-rc.5`、Node.js `24.15.0`、pnpm `11.28.5`。实机走查覆盖顶部视图、席位调整、真实子代理入职与交付。
 - GitHub Actions 工作流 [.github/workflows/ci.yml](.github/workflows/ci.yml) 在 Node.js 22 与 24 上执行检查；首次推送到 GitHub 前工作流尚未在远端运行。
 
@@ -193,6 +193,7 @@ npm test
 - **不替代模型做决策**：控制台提供按需启用策略、工具，并对已发起的委派做协调守护；它无法替主模型逐项度量任务复杂度，因此不会仅因席位空闲就强制使用队友。是否启用、如何拆解、交接内容和验收质量仍由主模型负责，不能保证每个任务都获得理想提速。
 - **版本与平台边界**：当前只实测 Windows 桌面版 DSH `0.3.0-rc.5`，未完整验证其他系统、移动端小屏、多个并发主会话同时扩到高席位、以及未来 DSH 内部 API 变更。DSH 升级后如扩展接口变化，可能需要适配。
 - **持久化的恢复边界**：重启后首次唤醒某个持久队友需由 DSH 完成冷恢复；如果底层子会话文件被删除或损坏，该成员会保留在名册中但无法执行，需要移除/重建名册。待命池成员不占在岗席位；重新入席时会沿用原会话及它当前的上下文状态。
+- **客户端网络请求契约**：席位调整固定使用同源 `POST api/dsh-team-console/seats`，JSON 请求体包含 `seats` 与 `sessionId`；状态读取使用带 URL 编码会话 ID 的 GET。若未来 DSH 更改同源路由前缀或会话参数协议，需要同步调整服务端注册与客户端请求层，并以运行时请求测试验证。
 
 ## 许可证
 
