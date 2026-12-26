@@ -590,7 +590,70 @@ test('finishJob 记录交付与失败，team_wait 取回结果且只交付一次
   assert.equal(h.snapshot().jobs.every(job => job.delivered), true)
 })
 
-test('任务结算后主代理政策不再强制委派', async t => {
+test('多席协作政策包含全局 AGENTS.md 的按需启用条件与预算', async t => {
+  const h = createHarness(t)
+  await h.setSeatsOk(4)
+  await h.settleAllActivations()
+  await h.startTask('请在不指定队友人数的情况下交付一份有实质内容、可核验结论的报告。')
+
+  const policy = h.policy()
+  assert.match(policy, /主代理协作协议（按需启用）/)
+  assert.match(policy, /队友席位是可用容量，不是必须委派的理由/)
+  assert.match(policy, /默认由你直接完成/)
+  assert.match(policy, /只有用户在当前任务中明确要求启用多 Agent（包括“1\+7”）时才可直接启用/)
+  assert.match(policy, /至少有两个可以同时推进的独立工作流，而不是把同一份分析拆成多个角色/)
+  assert.match(policy, /至少 3 个生产文件、跨至少 2 个模块，并有独立验证面/)
+  assert.match(policy, /超过 30 次工具调用，且委派能显著缩短总耗时/)
+  assert.match(policy, /节省的时间值得新增上下文、重复读取和协调成本；没有明确收益时保持单代理/)
+  assert.match(policy, /问答和解释、读图或数据分析、方案设计、配置调整、单文件修改、小脚本、单模块修复/)
+  assert.match(policy, /不得把“需要独立验收”本身当作启用理由/)
+  assert.match(policy, /不满足条件时直接独立完成，不调用 team_dispatch/)
+  assert.match(policy, /不要为了占用空闲席位而制造委派/)
+  assert.match(policy, /用户未明确指定人数时最多使用 2 个真实队友，即使更多席位待命/)
+  assert.match(policy, /只有用户明确要求“1\+7”等人数时才扩大/)
+  assert.match(policy, /先做必要基线，再分配互不重叠的文件范围和单一交付物/)
+  assert.match(policy, /亲自审查、整合并运行相关测试/)
+  assert.doesNotMatch(policy, /你必须先拆解，并用 team_dispatch/)
+  assert.doesNotMatch(policy, /只要目标席位大于 1 且当前任务是实质性工作，你必须/)
+  assert.match(policy, /team_dispatch \/ team_wait/)
+  assert.match(policy, /title、instructions 和 context/)
+
+  const dispatchTool = h.tools.get('team_dispatch')
+  assert.match(dispatchTool.description, /按需使用/)
+  assert.match(dispatchTool.description, /先按全局 AGENTS\.md 判断/)
+  assert.doesNotMatch(dispatchTool.description, /每次.*必须委派/)
+})
+
+test('协调守护不催无委派的任务，只跟进主代理已发起的队友委派', async t => {
+  const h = createHarness(t)
+  await h.setSeatsOk(3)
+  await h.settleAllActivations()
+  await h.startTask('请直接解释一个不需要并行的小问题。')
+  const turnStopping = h.hooks.get('agent/turn-stopping')
+
+  for (let index = 0; index < 4; index += 1) turnStopping({ agent: h.lead })
+  assert.equal(h.lead.steered.length, 0, '没有实际委派时不得 steer 或催促使用队友')
+  assert.equal(h.snapshot().jobs.length, 0)
+  assert.equal(h.snapshot().task.stopGuards, 0)
+  assert.equal(h.snapshot().events.some(event => event.from === '协调守护'), false, '无委派时不应写入催促事件')
+
+  const [first] = h.snapshot().members
+  await h.dispatch({
+    title: '独立验证一个模块',
+    instructions: '检查该模块并返回证据。',
+    context: '原始目标、文件范围和验收标准。',
+    assignee: first.id,
+  })
+  turnStopping({ agent: h.lead })
+  assert.equal(h.lead.steered.length, 1, '已有 running 委派时仍须提醒主代理等待收取')
+  const notice = messageText(h.lead.steered[0].content)
+  assert.match(notice, /还有 1 项队友任务正在执行/)
+  assert.match(notice, /J1 独立验证一个模块 → Atlas/)
+  assert.match(notice, /请调用 team_wait 等待并收取交付/)
+  assert.equal(h.snapshot().task.stopGuards, 1)
+})
+
+test('任务结算后进入收尾，新任务恢复按全局条件评估的协作政策', async t => {
   const h = createHarness(t)
   await h.setSeatsOk(3)
   await h.settleAllActivations()
@@ -600,13 +663,12 @@ test('任务结算后主代理政策不再强制委派', async t => {
   let state = h.snapshot()
   assert.equal(state.task.status, 'active')
   const activePolicy = h.policy()
-  assert.match(
-    activePolicy,
-    /你必须先拆解，并用 team_dispatch/,
-    '任务执行期间，协作模式下的主代理政策应要求显式委派',
-  )
+  assert.match(activePolicy, /主代理协作协议（按需启用）/)
+  assert.match(activePolicy, /默认由你直接完成/)
+  assert.match(activePolicy, /不满足条件时直接独立完成，不调用 team_dispatch/)
+  assert.doesNotMatch(activePolicy, /你必须先拆解，并用 team_dispatch/)
 
-  // 走完一次真实委派：分派 → 交付 → 收取，随后 lead 回到 idle 结算任务。
+  // 模型按条件选择启用后，走完一次真实委派：分派 → 交付 → 收取，随后 lead 回到 idle 结算任务。
   await h.dispatch({
     title: '调研并汇总证据',
     instructions: '完成调研并返回可核验的结论。',
@@ -631,6 +693,7 @@ test('任务结算后主代理政策不再强制委派', async t => {
   assert.match(settledPolicy, /DSH Team Console — 主代理收尾阶段/)
   assert.match(settledPolicy, /当前任务已经结算/)
   assert.match(settledPolicy, /不要为已结算任务新增委派或继续调用 team_wait/)
+  assert.match(settledPolicy, /重新评估全局多 Agent 启用条件/)
   assert.doesNotMatch(
     settledPolicy,
     /你必须先拆解，并用 team_dispatch/,
@@ -643,6 +706,9 @@ test('任务结算后主代理政策不再强制委派', async t => {
   state = h.snapshot()
   assert.equal(state.task.status, 'active')
   const resumedPolicy = h.policy()
-  assert.match(resumedPolicy, /你必须先拆解，并用 team_dispatch/)
+  assert.match(resumedPolicy, /主代理协作协议（按需启用）/)
+  assert.match(resumedPolicy, /默认由你直接完成/)
+  assert.match(resumedPolicy, /用户未明确指定人数时最多使用 2 个真实队友/)
+  assert.doesNotMatch(resumedPolicy, /你必须先拆解，并用 team_dispatch/)
   assert.doesNotMatch(resumedPolicy, /主代理收尾阶段/)
 })

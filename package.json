@@ -1,7 +1,7 @@
 {
   "name": "dsh-team-console",
-  "version": "0.2.0",
-  "description": "DeepSeek Harness GUI plugin: a top-level team view with live seats, a protected lead agent, explicit delegation and context handoff.",
+  "version": "0.3.0",
+  "description": "DeepSeek Harness GUI plugin: a top-level team view with live seats, a protected lead agent, AGENTS.md-gated on-demand delegation and context handoff.",
   "author": "DSH Team Console contributors",
   "type": "module",
   "main": "lib/index.js",

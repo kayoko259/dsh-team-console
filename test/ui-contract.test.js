@@ -45,3 +45,12 @@ test('宿主补丁注释已同步为顶部视图入口', () => {
   assert.match(patch, /conversation top views/)
   assert.ok(!/right-sidebar tab/i.test(patch))
 })
+
+test('界面文案体现默认单代理、按条件分派，而非每次自动拆解', () => {
+  assert.match(client, /先判断任务是否值得并行：符合条件的才拆分指派队友/)
+  assert.match(client, /理解需求 · 按需分派 · 汇总验收/)
+  assert.match(client, /空闲待命，有合适委派时响应/)
+  assert.match(client, /先按全局规则判断是否适合并行：默认独立完成，确有并行收益时才拆解、分派/)
+  assert.ok(!client.includes('主智能体会自动拆解、分派'))
+  assert.ok(!client.includes('拆解指令 · 分派任务 · 汇总回传'))
+})

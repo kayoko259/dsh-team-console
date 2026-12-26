@@ -1,6 +1,6 @@
 # 架构说明
 
-本文描述 0.2.0 的实际实现。项目是纯 ESM、零运行时第三方依赖的 DSH 插件，分为宿主端编排器和浏览器端视图；仓库内的 [`package.json`](../package.json) 是清单事实来源，[`lib/orchestrator.js`](../lib/orchestrator.js) 是编排行为的事实来源。
+本文描述 0.3.0 的实际实现。项目是纯 ESM、零运行时第三方依赖的 DSH 插件，分为宿主端编排器和浏览器端视图；仓库内的 [`package.json`](../package.json) 是清单事实来源，[`lib/orchestrator.js`](../lib/orchestrator.js) 是编排行为的事实来源。
 
 ## 1. 入口与组成
 
@@ -37,7 +37,8 @@
 ### 动态提示策略
 
 - 会话是已登记队友时返回队友协议：只完成收件箱中的本次委派，不再创建或委派队友，不调用团队工具，最终消息就是自包含、可核验的交接包。
-- 根会话是主代理时返回主代理策略：1 席为单代理模式；多席且任务已结算为收尾阶段；其余为协作协议，要求显式委派、及时等待和收取、亲自核验并整合队友结果。
+- 根会话是主代理时返回主代理策略：1 席为单代理模式；多席且任务已结算为收尾阶段；其余为「按需启用」的协作协议。`leadPolicy` 会把全局 `AGENTS.md` 的规则写入动态提示：默认由主代理直接完成，只有用户明确要求启用多 Agent，或同时满足独立工作流、并行收益门槛（至少 3 个生产文件、跨至少 2 个模块且有独立验证面，或预计单代理超过 30 次调用且委派显著提速）与成本收益判断时才可委派；问答、解释、看图/数据分析、方案设计、配置调整、单文件修改、小脚本、单模块修复及仅因任务重要/复杂/耗时长都不启用，“需要独立验收”本身也不是理由。未明确人数时最多使用 2 个真实队友，只有明确要求“1+7”等更高人数时才扩大；主代理先做必要基线，再分配互不重叠的文件范围，并亲自核验、整合和测试。
+- `team_dispatch` 的工具说明同样强调“先按全局规则判断、按需使用”，UI 的欢迎语、主代理说明和空闲队友文案也表达“默认独立完成、符合条件才拆分”，避免控制台容量暗示每次都要委派。
 - 提示策略用于引导模型协作，不是强制沙箱；真正的工具权限检查在 `team_dispatch` / `team_wait` 的 `requireLead()` 中。
 
 ## 3. 主代理、队友与席位状态
@@ -111,7 +112,7 @@ ctx.subagents.startActivation({
 
 `agent/pre-step` 上，主代理收到 `source.kind === 'user'` 的消息时，`onPreStep` 合并这些消息的文本块并调用 `startTask`：生成 `T<n>`、保存最长 8000 字符的提示、重置为 `active`。`agent/status` 中主代理转 `idle` 时任务标为 `done`；若随后主代理进入 `running` 时当前任务仍有 running 或未收取的委派，任务重新打开。
 
-`agent/turn-stopping` 上的协调守护只作用于多席、`active` 且任务提示长度至少 12 的主代理。它通过 `agent.steer(...)` 注入来源为 `team-console` 的提醒，并按 `stopGuards` 限次：尚未委派时提醒先分派实质工作（最多 2 次）；有新的运行中委派时提醒 `team_wait`；超时后仍有运行中委派则继续提醒等待（至多到守护计数 12）；有尚未收取的终态交付时提醒先收取（至多到 4）。这是尽力而为的协作纠偏，不冒充硬性阻断。
+`agent/turn-stopping` 上的协调守护只作用于多席、`active` 且任务提示长度至少 12、**且本任务已经实际发起过队友委派**的主代理。若 `jobs.length === 0` 直接返回：没有委派是「默认单代理，按需启用」下的合法选择，守护不会 `steer`、不会要求解释为何不用队友，也不增加 `stopGuards`。已有委派时它通过 `agent.steer(...)` 注入来源为 `team-console` 的提醒，并按 `stopGuards` 限次：有新的运行中委派时提醒 `team_wait`；超时后仍有运行中委派则继续提醒等待（至多到守护计数 12）；有尚未收取的终态交付时提醒先收取（至多到 4）。这是对已开工交接的尽力而为纠偏，不冒充硬性阻断。
 
 ### `team_dispatch`
 
@@ -176,7 +177,7 @@ ctx.slots.inject('conversation.view', () => ctx.slots.register({
 - 在挂载、`sessionId` 变化或手动刷新时立即 `GET api/dsh-team-console/state?sessionId=...`；请求带 `cache: 'no-store'`、`credentials: 'same-origin'`。
 - 每次请求有 9 秒超时；新请求会中止上一条未完成请求，并通过请求序号丢弃过期响应。成功后排列下一次请求：正常每 900 毫秒轮询一次；失败按 `min(5000, 900 * 2^failures)` 退避。隐藏标签页只保留 1500 毫秒的调度检查而不发请求；`visibilitychange` 恢复可见或窗口 `focus` 时立即拉取。
 - `sessionId` 为空时清空数据并停止。清理函数设置 `active = false`、清除定时器、中止在途请求并移除 `visibilitychange` / `focus` 监听，避免视图卸载后继续轮询。请求失败保留上一份数据并显示重连提示。
-- 席位编辑通过 `POST api/dsh-team-console/seats` 提交 `{ seats, sessionId }`，请求超时 12 秒；同一时刻只允许一个保存操作。成功后用返回的 `state` 更新界面，失败展示错误并可重试；会话切换或卸载会中止保存并忽略过期结果。
+- 席位编辑通过 `POST api/dsh-team-console/seats` 提交 `{ seats, sessionId }`，请求超时 45 秒（为多席同时入职留足握手时间）；同一时刻只允许一个保存操作。成功后用返回的 `state` 更新界面，失败展示错误并可重试；会话切换或卸载会中止保存并忽略过期结果。
 
 ### 布局与卸载行为
 
@@ -186,7 +187,7 @@ ctx.slots.inject('conversation.view', () => ctx.slots.register({
 
 `npm test` 使用 Node 内置测试运行器，无需安装依赖：
 
-- [`test/orchestrator.test.js`](../test/orchestrator.test.js) 的 8 项测试覆盖：默认至少 1 席且 lead 受保护；`warming → idle` 异步入职与席位不超配；缩席优先移除空闲队友；缩席取消忙碌队友的运行中委派；非主代理和单代理模式拒绝 `team_dispatch`；自动选空闲队友且委派提示包含原始目标、指令和交接上下文；完成/失败结算及 `team_wait` 只交付一次；任务结算后的主代理政策不再强制委派。
-- [`test/ui-contract.test.js`](../test/ui-contract.test.js) 的 4 项测试检查：清单声明 conversation UI 客户端且不再依赖右侧栏；只注册顶部 `conversation.view` 并把清理交还 effect；滚动/输入框留白与宽窄布局契约；宿主补丁注释同步。
+- [`test/orchestrator.test.js`](../test/orchestrator.test.js) 的 10 项测试覆盖：默认至少 1 席且 lead 受保护；`warming → idle` 异步入职与席位不超配；缩席优先移除空闲队友；缩席取消忙碌队友的运行中委派；非主代理和单代理模式拒绝 `team_dispatch`；自动选空闲队友且委派提示包含原始目标、指令和交接上下文；完成/失败结算及 `team_wait` 只交付一次；多席政策包含全局按需启用条件、人数预算和工具说明；无委派时守护不催促而已有委派时继续提醒等待；任务结算后的收尾分支与新任务重新评估。
+- [`test/ui-contract.test.js`](../test/ui-contract.test.js) 的 5 项测试检查：清单声明 conversation UI 客户端且不再依赖右侧栏；只注册顶部 `conversation.view` 并把清理交还 effect；滚动/输入框留白与宽窄布局契约；宿主补丁注释同步；界面文案体现默认单代理、按条件分派而非每次自动拆解。
 
 `npm run check` 对 [`lib/index.js`](../lib/index.js)、[`lib/orchestrator.js`](../lib/orchestrator.js)、[`lib/client.js`](../lib/client.js) 执行 `node --check`。这些检查不启动真实 DSH 桌面实例，浏览器端契约通过源码匹配验证。
