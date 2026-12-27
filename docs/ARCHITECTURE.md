@@ -1,6 +1,6 @@
 # 架构说明
 
-本文描述 0.3.0 的实际实现。项目是纯 ESM、零运行时第三方依赖的 DSH 插件，分为宿主端编排器和浏览器端视图；仓库内的 [`package.json`](../package.json) 是清单事实来源，[`lib/orchestrator.js`](../lib/orchestrator.js) 是编排行为的事实来源。
+本文描述 0.5.0 的实际实现，早期版本的演进见第 9 节。项目是纯 ESM、零运行时第三方依赖的 DSH 插件，分为宿主端编排器和浏览器端视图；仓库内的 [`package.json`](../package.json) 是清单事实来源，[`lib/orchestrator.js`](../lib/orchestrator.js) 是编排行为的事实来源。
 
 ## 1. 入口与组成
 
@@ -10,7 +10,7 @@
 | 编排核心 | [`lib/orchestrator.js`](../lib/orchestrator.js) | 维护队伍、动态提示策略、模型工具、子代理生命周期和同源 JSON 路由。 |
 | 浏览器入口 | [`lib/client.js`](../lib/client.js) | 通过 `window.__ModuleLoader__.load` 注册模块，返回带 `inject: ['slots']` 的客户端插件，提供顶部「团队」视图。 |
 | 安装清单 | [`package.json`](../package.json)、[`cordis.patch.yml`](../cordis.patch.yml) | `exports["."]` 指向宿主入口，`exports["./client"]` 指向浏览器入口；`dsh.bundle.patch` 引入 Cordis 插入补丁；`dsh.client` 声明 Web 平台和需要注入的客户端模块。 |
-| 回归 | [`test/orchestrator.test.js`](../test/orchestrator.test.js)、[`test/ui-contract.test.js`](../test/ui-contract.test.js) | 分别覆盖编排行为和清单/UI 契约。 |
+| 回归 | [`test/orchestrator.test.js`](../test/orchestrator.test.js)、[`test/continuity.test.js`](../test/continuity.test.js)、[`test/ui-contract.test.js`](../test/ui-contract.test.js)、[`test/client-request.test.js`](../test/client-request.test.js) | 覆盖编排行为、长期连续性、清单/UI 契约和客户端请求。 |
 
 `dsh.client.inject` 声明的是浏览器模块依赖：`@deepseek-ai/dsh-api-remotes`、`@deepseek-ai/dsh-client-connection`、`@deepseek-ai/dsh-client-ui-conversation`。客户端只注册 `conversation.view`，不注册右侧栏。
 
@@ -181,14 +181,16 @@ ctx.slots.inject('conversation.view', () => ctx.slots.register({
 
 ### 布局与卸载行为
 
-根节点带空的 `data-conversation-composer-overlay` 属性，适配会话视图共享滚动区和悬浮输入框；滚动区底部留白使用 `--dsh-composer-height`，回退值 `152px`。`.dtc-root` 声明 `container-type: inline-size` 与 `container-name: dtc`，`.dtc-dashboard` 默认单列；在 `@container dtc (min-width: 800px)` 下变为 `minmax(258px, 312px)` 侧栏加弹性主栏。侧栏放受保护的主代理、席位编辑器和最近错误；主栏放当前任务、委派列表与上下文交接时间线，窄宽度下自然堆叠。
+根节点带空的 `data-conversation-composer-overlay` 属性，适配会话视图共享滚动区和悬浮输入框；滚动区底部留白使用 `--dsh-composer-height`，回退值 `152px`。`.dtc-root` 声明 `container-type: inline-size` 与 `container-name: dtc`。0.5.0 的团队页是单列流：`.dtc-seat-primary` 置顶，只承载原 Team Console 的实时席位控件；其下 `.dtc-fleet-host` 挂载 Fleet 时间线、Token 用量、Agent 网络与跨 Agent 协作。旧版 `.dtc-dashboard` 等样式和组件仍留在 bundle 中以兼容历史结构，但 `TeamConsole` 不再渲染它们。嵌入的 Fleet 不再自带外层高度或第二滚动条，页面跟随共享滚动区并为 composer 留白。
 
 ## 8. 验证面
 
 `npm test` 使用 Node 内置测试运行器，无需安装依赖：
 
 - [`test/orchestrator.test.js`](../test/orchestrator.test.js) 的 10 项测试覆盖：默认至少 1 席且 lead 受保护；`warming → idle` 异步入职与席位不超配；缩席优先移除空闲队友；缩席取消忙碌队友的运行中委派；非主代理和单代理模式拒绝 `team_dispatch`；自动选空闲队友且委派提示包含原始目标、指令和交接上下文；完成/失败结算及 `team_wait` 只交付一次；多席政策包含全局按需启用条件、人数预算和工具说明；无委派时守护不催促而已有委派时继续提醒等待；任务结算后的收尾分支与新任务重新评估。
-- [`test/ui-contract.test.js`](../test/ui-contract.test.js) 的 5 项测试检查：清单声明 conversation UI 客户端且不再依赖右侧栏；只注册顶部 `conversation.view` 并把清理交还 effect；滚动/输入框留白与宽窄布局契约；宿主补丁注释同步；界面文案体现默认单代理、按条件分派而非每次自动拆解。
+- [`test/continuity.test.js`](../test/continuity.test.js) 的 3 项测试覆盖持久名册重载、长期待命池复用，以及有界交接卡与回执卡。
+- [`test/ui-contract.test.js`](../test/ui-contract.test.js) 的 9 项测试检查：清单声明 conversation UI 客户端且不再依赖右侧栏；只注册顶部 `conversation.view` 并把清理交还 effect；滚动/输入框留白与响应式布局契约；旧团队模块不再渲染而只保留实时席位控件；唯一宿主桥接及其清理；Fleet 事件检查/文件活动隐藏规则；主代理王冠在席位控件、Fleet 头像、当前徽标与用量账本的一致性；宿主补丁注释同步；界面文案体现默认单代理、按条件分派，且不提供压缩入口或触发逻辑。
+- [`test/client-request.test.js`](../test/client-request.test.js) 的 4 项测试通过 `node:vm` 与轻量 React 桩运行真实客户端请求函数，覆盖席位 POST JSON、状态 GET 编码、服务端错误详情与 45 秒超时提示，不调用真实模型或网络。
 
 `npm run check` 对 [`lib/index.js`](../lib/index.js)、[`lib/orchestrator.js`](../lib/orchestrator.js)、[`lib/client.js`](../lib/client.js) 执行 `node --check`。这些检查不启动真实 DSH 桌面实例，浏览器端契约通过源码匹配验证。
 
@@ -230,8 +232,16 @@ ctx.slots.inject('conversation.view', () => ctx.slots.register({
 - 恢复 `timeoutMessage`、响应体 `detail` 与非 2xx 结构化失败信息；45 秒超时、网络断开、服务端拒绝原因都作为可读错误返回给界面，不再泄露 `ReferenceError`。
 - `test/client-request.test.js` 通过 `node:vm` 和轻量 React 桩运行真实浏览器 bundle 工厂导出的内部请求函数。测试只注入 fetch/计时器并断言方法、URL、请求头、请求体、错误状态与超时文案；它不修改生产导出，也不依赖真实浏览器、模型或网络。
 
+### v0.5.0：统一团队视图、Fleet 桥接与主代理王冠
+
+- **唯一入口：** Team Console 仍只注册一个 `conversation.view`（label「团队」）。`TeamConsole` 只渲染置顶的 `SeatEditor`（实时席位）和紧随其后的 Fleet 宿主；旧成员名册、主代理卡、任务/交接页签、事件检查与文件活动的 Team Console 组件不再挂载。轮询、45 秒席位提交、错误重试、会话隔离与卸载清理保持不变。
+- **宿主桥接：** `dsh-context@0.99.1` 原本在 effect 中注册第二份顶部标签。`scripts/apply-fleet-bridge.py` 显式、幂等地把该注册替换为只读共享 `window.__DSH_FLEET_BRIDGE__ = { Component }` 并派发 `dsh-fleet-bridge-change`；卸载时只清理自己的引用。Team Console 监听该事件并挂载组件，`dsh-context` 的上下文/压缩账本逻辑不变。更新或重装 `dsh-context` 会覆盖补丁，需重新运行脚本；源码指纹不匹配时脚本拒绝修改并退出非零。
+- **嵌入适配：** `.dtc-fleet-host` 取消 Fleet 原外层固定高度、背景与独立滚动，沿用 Team Console 的单列流式布局和共享 composer 留白。仅隐藏 `.lc-pulse-events`、`.lc-pulse-events-skel`、`.lc-pulse-files-slot`、`.lc-pulse-files-skel` 四类节点（含 `!important`），其余 Fleet 布局与功能保留。
+- **王冠标识：** 实时席位第 1 席使用金色王冠 SVG，当前为第 1 席时使用金色渐变；`.lc-comms-avatar-self` 以伪元素呈现王冠并解除头像裁切，`.lc-agent-self-badge` 在「当前」前加王冠，`.lc-inc-ledger > .lc-inc-row:first-child .lc-inc-row-name` 在 Token 用量首行加王冠。这些 DOM 钩子来自 Fleet 现有渲染，不需要再改 `dsh-context`。
+- **验证：** 新增的界面契约测试与既有回归共 26 项，`npm test`、`npm run check`、`git diff --check` 通过；在实际 DSH 0.3.0-rc.5 中重载并检查了唯一「团队」标签、席位置顶、Fleet 嵌入、隐藏板块和王冠可见性。
+
 ### 验证与已知限制
 
-- 当前共 23 项回归测试：`test/orchestrator.test.js` 的 10 项覆盖席位保护与伸缩、按需启用政策、委派、回执卡交付与收尾；`test/continuity.test.js` 的 3 项覆盖持久名册重载、长期待命池复用、有界交接卡与回执卡；`test/ui-contract.test.js` 的 6 项覆盖顶部视图、自适应布局、政策文案，以及“不提供压缩入口或触发逻辑”的解耦契约；`test/client-request.test.js` 的 4 项覆盖真实请求函数的调席 POST、状态 GET、HTTP 错误详情与超时。
+- 当前共 26 项回归测试：`test/orchestrator.test.js` 的 10 项覆盖席位保护与伸缩、按需启用政策、委派、回执卡交付与收尾；`test/continuity.test.js` 的 3 项覆盖持久名册重载、长期待命池复用、有界交接卡与回执卡；`test/ui-contract.test.js` 的 9 项覆盖顶部视图、自适应布局、政策文案、统一团队页与桥接、王冠标识，以及“不提供压缩入口或触发逻辑”的解耦契约；`test/client-request.test.js` 的 4 项覆盖真实请求函数的调席 POST、状态 GET、HTTP 错误详情与超时。
 - 守卫测试同时扫描服务端与客户端：不得残留压缩路由、压缩服务访问、压缩工具函数、压缩按钮/样式或压缩状态字段；避免后续维护意外重新耦合。
 - 持久化只覆盖 Team Console 的编排元数据。原生子会话被删除、损坏或宿主版本变更导致无法冷恢复时，名册仍保留但该成员不能执行，需要用户移除后重建。升级后首次运行的团队可持续恢复；旧版插件仅存于内存的临时成员需一次性种子导入。

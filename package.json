@@ -1,7 +1,7 @@
 {
   "name": "dsh-team-console",
-  "version": "0.4.5",
-  "description": "DeepSeek Harness GUI plugin: a clean long-term team workbench with reusable members, bounded handoff cards and AGENTS.md-gated delegation.",
+  "version": "0.5.0",
+  "description": "DeepSeek Harness GUI plugin: unified Team view with live seat control, Fleet analytics, a crown-marked lead and AGENTS.md-gated delegation.",
   "author": "DSH Team Console contributors",
   "type": "module",
   "main": "lib/index.js",
@@ -15,6 +15,7 @@
     "lib/orchestrator.js",
     "lib/client.js",
     "cordis.patch.yml",
+    "scripts/apply-fleet-bridge.py",
     "icon.svg",
     "README.md",
     "CHANGELOG.md",

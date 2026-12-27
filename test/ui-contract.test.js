@@ -29,15 +29,65 @@ test('客户端只注册顶部 conversation.view，并交还给 effect 清理', 
   }
 })
 
-test('顶部视图适配共享滚动区、输入框留白和宽窄布局', () => {
+test('顶部视图适配共享滚动区、输入框留白和响应式布局', () => {
   assert.match(client, /['"]data-conversation-composer-overlay['"]\s*:\s*['"]{2}/)
   assert.match(client, /container-type:\s*inline-size/)
   assert.match(client, /container-name:\s*dtc/)
   assert.match(client, /@container\s+dtc\s*\(min-width:\s*800px\)/)
   assert.match(client, /var\(--dsh-composer-height,\s*152px\)/)
-  assert.match(client, /className:\s*['"]dtc-dashboard['"]/)
-  assert.match(client, /className:\s*['"]dtc-col dtc-col-side['"]/)
-  assert.match(client, /className:\s*['"]dtc-col dtc-col-main['"]/)
+  assert.match(client, /className:\s*['"]dtc-scroll['"]/)
+  assert.match(client, /className:\s*['"]dtc-inner['"]/)
+})
+
+test('团队页只保留实时席位控件，下面直接桥接原编队的完整界面', () => {
+  assert.match(client, /window\.__DSH_FLEET_BRIDGE__/)
+  assert.match(client, /addEventListener\(['"]dsh-fleet-bridge-change['"],\s*syncFleet\)/)
+  assert.match(client, /removeEventListener\(['"]dsh-fleet-bridge-change['"],\s*syncFleet\)/)
+  const start = client.indexOf('function TeamConsole(')
+  const end = client.indexOf('function apply(', start)
+  assert.ok(start > 0 && end > start)
+  const teamRender = client.slice(start, end)
+  assert.equal((teamRender.match(/h\(SeatEditor,/g) || []).length, 1, '席位面板应只渲染一次')
+  const seatAt = teamRender.indexOf("className: 'dtc-seat-primary'")
+  const fleetAt = teamRender.indexOf("'aria-label': '编队洞察'")
+  assert.ok(seatAt >= 0 && fleetAt > seatAt, '实时席位控件必须在编队界面前面')
+  assert.match(teamRender, /className:\s*'dtc-seat-primary'\s*\},\s*h\(SeatEditor,\s*\{/)
+  assert.match(teamRender, /FleetView\s*\?\s*h\(FleetView,\s*\{\s*sessionId\s*\}\)/)
+  assert.match(teamRender, /正在载入编队洞察…/)
+  for (const removed of [
+    'h(Header,', 'h(Welcome,', 'h(TeamOverview,', 'h(LeadCard,', 'h(RosterCard,',
+    'h(ReserveCard,', 'h(TaskCard,', 'h(JobsView,', 'h(Timeline,', 'dtc-dashboard',
+    'dtc-col-side', 'dtc-coordination', 'dtc-footnote',
+  ]) {
+    assert.ok(!teamRender.includes(removed), `团队页不应继续渲染 Team Console 的旧模块：${removed}`)
+  }
+})
+
+test('桥接的编队界面保留原头图，只移除事件检查与文件活动', () => {
+  assert.match(client, /\.dtc-fleet-host \.lc-root\s*\{[^}]*overflow:\s*visible/)
+  assert.ok(!client.includes('lc-pulse-header'), '原编队的头图与概览必须保留')
+  for (const retired of ['lc-pulse-events', 'lc-pulse-events-skel', 'lc-pulse-files-slot', 'lc-pulse-files-skel']) {
+    assert.match(client, new RegExp(`\\.dtc-fleet-host \\.${retired}[\\s,{]`), `缺少对已移除板块的隐藏规则：${retired}`)
+  }
+  assert.match(client, /\.dtc-fleet-host \.lc-pulse-events,\s*\.dtc-fleet-host \.lc-pulse-events-skel,\s*\.dtc-fleet-host \.lc-pulse-files-slot,\s*\.dtc-fleet-host \.lc-pulse-files-skel\s*\{\s*display:\s*none\s*!important;/)
+})
+
+test('主代理始终带金色王冠标识：席位按钮、编队头像与用量账本一致', () => {
+  const start = client.indexOf('function SeatEditor(')
+  const end = client.indexOf('function TaskCard(', start)
+  assert.ok(start > 0 && end > start)
+  const seatEditor = client.slice(start, end)
+  assert.match(seatEditor, /n === 1 \? h\(Glyph, \{ name: 'crown', size: 12/)
+  assert.match(seatEditor, /第 1 席属于主代理（王冠标识）/)
+
+  const fleetCss = client.slice(
+    client.indexOf('/* Main agent identity:'),
+    client.indexOf('const ICONS ='),
+  )
+  assert.match(fleetCss, /\.dtc-fleet-host \.lc-comms-avatar-self\s*\{[^}]*overflow:\s*visible/)
+  assert.match(fleetCss, /\.dtc-fleet-host \.lc-comms-avatar-self::after\s*\{[^}]*content:\s*["']👑["']/)
+  assert.match(fleetCss, /\.dtc-fleet-host \.lc-agent-self-badge::before\s*\{[^}]*content:\s*["']👑["']/)
+  assert.match(fleetCss, /\.dtc-fleet-host \.lc-inc-ledger > \.lc-inc-row:first-child \.lc-inc-row-name::before\s*\{[^}]*content:\s*["']👑["']/)
 })
 
 test('宿主补丁注释已同步为顶部视图入口', () => {
